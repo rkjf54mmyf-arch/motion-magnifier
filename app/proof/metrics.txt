@@ -1,0 +1,15 @@
+Copyright (c) 2026 Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com. All rights reserved.
+engine=JS CaricatureEngine (same as the Vite app)
+proc=320x180
+strength=5  extraWarp=(strength-1)*residual
+best_frame=31  (max extra extent of right/amber foot)
+original_right_foot_extent_xy=183,134
+caricature_right_foot_extent_xy=194,137
+delta_x=11px (forward extra; hitch bigger if >0)
+delta_y=3px (downward extra; hitch bigger if >0)
+original_centroid=179.7,130.3
+caricature_centroid=192.2,133.8
+centroid_delta=12.5,3.5
+clip_original_right_foot_max_xy=199,149
+clip_caricature_right_foot_max_xy=208,147
+clip_extra_travel_px=9,-2

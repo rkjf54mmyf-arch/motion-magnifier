@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com. Created 2026-08-11. All rights reserved. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Video Motion Caricature – reference demo</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1115;
+      color: #e8eaed;
+      min-height: 100vh;
+      padding: 16px;
+      line-height: 1.4;
+    }
+    h1 { font-size: 1.35rem; font-weight: 600; margin-bottom: 6px; }
+    .sub { color: #9aa0a6; font-size: 0.9rem; margin-bottom: 20px; }
+    .card { background: #1a1d24; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    label { display: block; font-size: 0.85rem; color: #9aa0a6; margin-bottom: 8px; }
+    input[type="file"] { width: 100%; color: #e8eaed; font-size: 0.9rem; }
+    .row { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+    .row label { margin: 0; }
+    input[type="range"] { flex: 1; min-width: 120px; }
+    .val { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+    button {
+      background: #3157d5; color: white; border: none; border-radius: 8px;
+      padding: 12px 18px; font-size: 1rem; font-weight: 600; cursor: pointer;
+      width: 100%; margin-top: 8px;
+    }
+    button:disabled { background: #3c4048; color: #9aa0a6; cursor: not-allowed; }
+    button.secondary { background: transparent; border: 1px solid #3c4048; color: #e8eaed; }
+    .stage { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+    @media (max-width: 600px) { .stage { grid-template-columns: 1fr; } }
+    .panel {
+      background: #000; border-radius: 8px; overflow: hidden;
+      position: relative; aspect-ratio: 16/9;
+    }
+    .panel span {
+      position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.65);
+      padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; z-index: 2;
+    }
+    video, canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .note { font-size: 0.8rem; color: #9aa0a6; margin-top: 14px; }
+    .status { font-size: 0.85rem; color: #8ab4f8; margin-top: 10px; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <h1>Video Motion Caricature</h1>
+  <p class="sub">Exaggerates motion like a caricature (bigger limp, bigger swing error) — not a pulse detector. Pixels actually move.</p>
+
+  <div class="card">
+    <label for="file">Choose a video (short clip works best)</label>
+    <input type="file" id="file" accept="video/*" />
+    <button type="button" id="sampleBtn" class="secondary" style="margin-top:12px;">Try sample clip</button>
+
+    <div class="row">
+      <label for="amp">Strength (displacement multiplier)</label>
+      <input type="range" id="amp" min="1" max="12" step="0.5" value="4" />
+      <span class="val" id="ampVal">4×</span>
+    </div>
+
+    <div class="row">
+      <button id="playBtn" disabled>Play / Pause</button>
+      <button id="resetBtn" class="secondary" disabled style="width:auto;margin-top:8px;padding:12px 14px;">Reset</button>
+    </div>
+    <p class="status" id="status">Waiting for a video…</p>
+  </div>
+
+  <div class="stage">
+    <div class="panel">
+      <span>Original</span>
+      <video id="vid" playsinline muted></video>
+    </div>
+    <div class="panel">
+      <span>Caricature</span>
+      <canvas id="out"></canvas>
+    </div>
+  </div>
+
+  <p class="note">
+    Reference browser demo (not the product app). Block-matching optical flow at ~320×180,
+    temporal high-pass so pan is not amplified, then bilinear warp of the current frame.
+    Strength 1× = original motion; 8× = eight times the residual displacement.
+    Sample: <code>sample_limp.mp4</code> (asymmetric limp walker).
+  </p>
+
+  <script>
+    // Flow + warp caricature. Luminance-difference "glow" is intentionally gone.
+    const PROC_W = 320, PROC_H = 180;
+    const BLOCK = 16;
+    const SEARCH = 6;
+    const MEAN_A = 0.08;
+    const VAR_MIN = 18;
+    const GX = Math.floor(PROC_W / BLOCK);
+    const GY = Math.floor(PROC_H / BLOCK);
+
+    const fileInput = document.getElementById('file');
+    const vid = document.getElementById('vid');
+    const canvas = document.getElementById('out');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const ampSlider = document.getElementById('amp');
+    const ampVal = document.getElementById('ampVal');
+    const playBtn = document.getElementById('playBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const status = document.getElementById('status');
+
+    const proc = document.createElement('canvas');
+    proc.width = PROC_W;
+    proc.height = PROC_H;
+    const pctx = proc.getContext('2d', { willReadFrequently: true, alpha: false });
+
+    let prevLuma = null;
+    let meanFx = new Float32Array(GX * GY);
+    let meanFy = new Float32Array(GX * GY);
+    let meanInit = false;
+    let running = false;
+    let raf = 0;
+    let fpsT = 0, fpsN = 0, fps = 0;
+
+    ampSlider.addEventListener('input', () => {
+      ampVal.textContent = Number(ampSlider.value).toFixed(1).replace(/\.0$/, '') + '×';
+    });
+
+    function resetFlow() {
+      prevLuma = null;
+      meanFx.fill(0);
+      meanFy.fill(0);
+      meanInit = false;
+    }
+
+    function loadSrc(url, label) {
+      vid.pause();
+      running = false;
+      cancelAnimationFrame(raf);
+      resetFlow();
+      status.textContent = label || 'Loading video…';
+      vid.onerror = () => {
+        playBtn.disabled = true;
+        resetBtn.disabled = true;
+        status.textContent = 'Could not load video.';
+      };
+      vid.onloadeddata = () => {
+        canvas.width = vid.videoWidth || 640;
+        canvas.height = vid.videoHeight || 360;
+        resetFlow();
+        playBtn.disabled = false;
+        resetBtn.disabled = false;
+        status.textContent = 'Video loaded. Press Play.';
+        ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+      };
+      vid.src = url;
+      vid.load();
+    }
+
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      loadSrc(URL.createObjectURL(f), 'Loading your video…');
+    });
+
+    document.getElementById('sampleBtn').addEventListener('click', () => {
+      loadSrc('./sample_limp.mp4', 'Loading limp sample…');
+    });
+
+    playBtn.addEventListener('click', () => {
+      if (vid.paused) {
+        vid.play();
+        running = true;
+        status.textContent = 'Playing…';
+        loop();
+      } else {
+        vid.pause();
+        running = false;
+        cancelAnimationFrame(raf);
+        status.textContent = 'Paused.';
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      vid.pause();
+      vid.currentTime = 0;
+      running = false;
+      cancelAnimationFrame(raf);
+      resetFlow();
+      ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+      status.textContent = 'Reset.';
+    });
+
+    function loop() {
+      if (!running) return;
+      processFrame();
+      raf = requestAnimationFrame(loop);
+    }
+
+    function lumaFrom(data) {
+      const y = new Float32Array(PROC_W * PROC_H);
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        y[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      }
+      return y;
+    }
+
+    function blockMatch(prev, curr, fx, fy) {
+      const w = PROC_W, h = PROC_H, b = BLOCK, s = SEARCH;
+      for (let by = 0; by < GY; by++) {
+        const y = by * b;
+        for (let bx = 0; bx < GX; bx++) {
+          const x = bx * b;
+          const gi = by * GX + bx;
+          // patch variance
+          let sum = 0, sum2 = 0, n = 0;
+          for (let py = 0; py < b; py += 2) {
+            let row = (y + py) * w + x;
+            for (let px = 0; px < b; px += 2) {
+              const v = curr[row + px];
+              sum += v; sum2 += v * v; n++;
+            }
+          }
+          const mean = sum / n;
+          const varr = sum2 / n - mean * mean;
+          if (varr < VAR_MIN) { fx[gi] = 0; fy[gi] = 0; continue; }
+
+          let best = 1e18, bdx = 0, bdy = 0;
+          for (let dy = -s; dy <= s; dy++) {
+            const sy = y + dy;
+            if (sy < 0 || sy + b > h) continue;
+            for (let dx = -s; dx <= s; dx++) {
+              const sx = x + dx;
+              if (sx < 0 || sx + b > w) continue;
+              let sad = 0.15 * (Math.abs(dx) + Math.abs(dy));
+              for (let py = 0; py < b; py += 2) {
+                const cr = (y + py) * w + x;
+                const pr = (sy + py) * w + sx;
+                for (let px = 0; px < b; px += 2) {
+                  sad += Math.abs(curr[cr + px] - prev[pr + px]);
+                }
+              }
+              if (sad < best) { best = sad; bdx = dx; bdy = dy; }
+            }
+          }
+          // (bdx,bdy) = curr patch location in prev = backward. Forward flow:
+          fx[gi] = -bdx;
+          fy[gi] = -bdy;
+        }
+      }
+    }
+
+    function smoothFlow(srcX, srcY, dstX, dstY) {
+      for (let by = 0; by < GY; by++) {
+        for (let bx = 0; bx < GX; bx++) {
+          let sx = 0, sy = 0, wsum = 0;
+          for (let oy = -1; oy <= 1; oy++) {
+            const yy = by + oy;
+            if (yy < 0 || yy >= GY) continue;
+            for (let ox = -1; ox <= 1; ox++) {
+              const xx = bx + ox;
+              if (xx < 0 || xx >= GX) continue;
+              const ww = (ox === 0 && oy === 0) ? 4 : (ox === 0 || oy === 0) ? 2 : 1;
+              const i = yy * GX + xx;
+              sx += srcX[i] * ww; sy += srcY[i] * ww; wsum += ww;
+            }
+          }
+          const i = by * GX + bx;
+          dstX[i] = sx / wsum;
+          dstY[i] = sy / wsum;
+        }
+      }
+    }
+
+    function sampleBilinear(data, w, h, x, y, out, oi) {
+      if (x < 0) x = 0; else if (x > w - 1.001) x = w - 1.001;
+      if (y < 0) y = 0; else if (y > h - 1.001) y = h - 1.001;
+      const x0 = x | 0, y0 = y | 0;
+      const x1 = x0 + 1, y1 = y0 + 1;
+      const fx = x - x0, fy = y - y0;
+      const i00 = (y0 * w + x0) * 4;
+      const i10 = (y0 * w + x1) * 4;
+      const i01 = (y1 * w + x0) * 4;
+      const i11 = (y1 * w + x1) * 4;
+      const w00 = (1 - fy) * (1 - fx), w10 = (1 - fy) * fx, w01 = fy * (1 - fx), w11 = fy * fx;
+      out[oi]     = data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11;
+      out[oi + 1] = data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11;
+      out[oi + 2] = data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11;
+      out[oi + 3] = 255;
+    }
+
+    const fx = new Float32Array(GX * GY);
+    const fy = new Float32Array(GX * GY);
+    const rx = new Float32Array(GX * GY);
+    const ry = new Float32Array(GX * GY);
+    const sx = new Float32Array(GX * GY);
+    const sy = new Float32Array(GX * GY);
+
+    function processFrame() {
+      if (vid.readyState < 2) return;
+      pctx.drawImage(vid, 0, 0, PROC_W, PROC_H);
+      const img = pctx.getImageData(0, 0, PROC_W, PROC_H);
+      const currL = lumaFrom(img.data);
+
+      if (!prevLuma) {
+        prevLuma = currL;
+        ctx.drawImage(proc, 0, 0, canvas.width, canvas.height);
+        return;
+      }
+
+      blockMatch(prevLuma, currL, fx, fy);
+
+      // clamp noisy blocks
+      for (let i = 0; i < fx.length; i++) {
+        if (fx[i] > SEARCH) fx[i] = SEARCH; else if (fx[i] < -SEARCH) fx[i] = -SEARCH;
+        if (fy[i] > SEARCH) fy[i] = SEARCH; else if (fy[i] < -SEARCH) fy[i] = -SEARCH;
+      }
+
+      if (!meanInit) {
+        meanFx.set(fx); meanFy.set(fy); meanInit = true;
+      }
+
+      // residual = flow - slow mean (drops global pan/shake)
+      for (let i = 0; i < fx.length; i++) {
+        rx[i] = fx[i] - meanFx[i];
+        ry[i] = fy[i] - meanFy[i];
+        meanFx[i] += MEAN_A * (fx[i] - meanFx[i]);
+        meanFy[i] += MEAN_A * (fy[i] - meanFy[i]);
+      }
+      smoothFlow(rx, ry, sx, sy);
+
+      const strength = Number(ampSlider.value);
+      const extra = strength - 1; // 1× = original motion
+      const out = pctx.createImageData(PROC_W, PROC_H);
+      const src = img.data;
+      const dst = out.data;
+      const invB = 1 / BLOCK;
+
+      for (let y = 0; y < PROC_H; y++) {
+        const gy = y * invB - 0.5;
+        let gy0 = gy | 0;
+        if (gy0 < 0) gy0 = 0;
+        if (gy0 > GY - 2) gy0 = GY - 2 < 0 ? 0 : GY - 2;
+        const gy1 = gy0 + 1 > GY - 1 ? GY - 1 : gy0 + 1;
+        const wy = gy - gy0;
+        for (let x = 0; x < PROC_W; x++) {
+          const gx = x * invB - 0.5;
+          let gx0 = gx | 0;
+          if (gx0 < 0) gx0 = 0;
+          if (gx0 > GX - 2) gx0 = GX - 2 < 0 ? 0 : GX - 2;
+          const gx1 = gx0 + 1 > GX - 1 ? GX - 1 : gx0 + 1;
+          const wx = gx - gx0;
+          const i00 = gy0 * GX + gx0, i10 = gy0 * GX + gx1;
+          const i01 = gy1 * GX + gx0, i11 = gy1 * GX + gx1;
+          const ffx = sx[i00] * (1 - wy) * (1 - wx) + sx[i10] * (1 - wy) * wx + sx[i01] * wy * (1 - wx) + sx[i11] * wy * wx;
+          const ffy = sy[i00] * (1 - wy) * (1 - wx) + sy[i10] * (1 - wy) * wx + sy[i01] * wy * (1 - wx) + sy[i11] * wy * wx;
+          sampleBilinear(src, PROC_W, PROC_H, x - extra * ffx, y - extra * ffy, dst, (y * PROC_W + x) * 4);
+        }
+      }
+
+      pctx.putImageData(out, 0, 0);
+      ctx.drawImage(proc, 0, 0, canvas.width, canvas.height);
+      prevLuma = currL;
+
+      const now = performance.now();
+      fpsN++;
+      if (now - fpsT > 1000) {
+        fps = fpsN;
+        fpsN = 0;
+        fpsT = now;
+        if (running) status.textContent = 'Playing… ~' + fps + ' fps (flow ' + PROC_W + '×' + PROC_H + ')';
+      }
+    }
+
+    vid.addEventListener('ended', () => {
+      running = false;
+      status.textContent = 'Finished.';
+    });
+  </script>
+</body>
+</html>

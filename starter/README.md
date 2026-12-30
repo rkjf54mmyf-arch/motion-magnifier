@@ -1,4 +1,8 @@
-# Motion Magnifier — MVP Starter
+Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com — Created 2026-08-11
+
+# Motion Magnifier — Flutter starter
+
+This unfinished starter is retained for reference. Use the browser application in `app/` to magnify and export video.
 
 This starter contains the first real Flutter slice for Motion Magnifier:
 
@@ -75,4 +79,4 @@ The next module should:
 
 ---
 
-Copyright (c) 2026 Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com. Created 2026-08-11. All rights reserved.
+Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com — Created 2026-08-11

@@ -13,5 +13,11 @@
   "devDependencies": {
     "vite": "^5.4.11",
     "vitest": "^2.1.9"
+  },
+  "description": "Exaggerate small movements in local videos",
+  "author": "Viorel Badescu <viorelbadescu@icloud.com>",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "engines": {
+    "node": ">=20"
   }
 }

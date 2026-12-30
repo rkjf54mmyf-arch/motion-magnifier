@@ -1,17 +1,18 @@
-# Motion Magnifier
+Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com — Created 2026-08-11
 
-Local Vite app. Optical-flow video caricature.
+# Motion Magnifier browser app
 
-```bash
-npm install
+\`\`\`bash
+npm ci
 npm run dev
-```
+npm test
+npm run build
+\`\`\`
 
-http://127.0.0.1:5173/  (port 5173; does not use 8765)
+The development address is http://127.0.0.1:5173/. The production build is \`dist/index.html\`, a single offline HTML file.
 
-Sample clip: `public/sample_limp.mp4`
-Proof frames: `proof/`
+See the repository's root README.md for usage.
 
 ---
 
-Copyright (c) 2026 Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com. Created 2026-08-11. All rights reserved.
+Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com — Created 2026-08-11

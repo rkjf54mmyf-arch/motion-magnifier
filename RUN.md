@@ -1,35 +1,26 @@
-# Motion Magnifier — Vite app (the product)
+Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com — Created 2026-08-11
 
-Working artifact is the **Vite app** at `app/`. Optical-flow motion caricature, not the old luminance-flicker HTML demo.
+# Run Motion Magnifier
 
-The previous static demo (`motion_demo.html` on port 8765) is left in place. Do not fight that server. Use 5173.
+## Ready-to-use download
 
-## Run
+Open \`Motion-Magnifier-1.0.0.html\` in a current web browser. No installation or internet connection is required.
 
-```bash
-cd /workspace/motion-magnifier/app
-npm install
+## From source
+
+\`\`\`bash
+cd app
+npm ci
 npm run dev
-```
+\`\`\`
 
-Open **http://127.0.0.1:5173/**
-
-- Port **5173** (Vite). Strict, so it will not steal 8765.
-- Built-in sample: `app/public/sample_limp.mp4` (asymmetric limp walker).
-- Load any local video, set Strength (1× = original), Play / Pause / Reset, Export WebM.
-
-## Engine
-
-Coarse-to-fine optical flow on a 320×180 grid (SAD at the coarsest pyramid level, Lucas–Kanade refine), residual = flow − slow IIR mean (camera pan is not amplified), spatial smooth, bilinear warp of the current frame by `(strength − 1) × residual`. Pixels **move**. No frame-difference luminance added to RGB.
-
-## Proof frames
-
-`app/proof/original_hitch.png`, `app/proof/caricature_hitch.png`, `app/proof/side_by_side.png`, `app/proof/metrics.txt`.
-
-## Flutter starter
-
-Ignore `starter/` until Origin / a Flutter SDK exists. This Vite app is the product until then.
+Open http://127.0.0.1:5173/. To build:
+\`\`\`bash
+npm test
+npm run build
+\`\`\`
+Open the resulting \`app/dist/index.html\`. See the root README.md for usage and limitations.
 
 ---
 
-Copyright (c) 2026 Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com. Created 2026-08-11. All rights reserved.
+Viorel Badescu, (619) 717-3973, viorelbadescu@icloud.com — Created 2026-08-11
